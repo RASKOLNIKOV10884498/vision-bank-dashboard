@@ -5,33 +5,31 @@ import plotly.express as px
 import plotly.graph_objects as go
 import numpy as np
 
-# ─────────────────────────────────────────
-# 1. DATABASE CONNECTION
-# ─────────────────────────────────────────
-# ─────────────────────────────────────────
-# 1. DATABASE CONNECTION (UPDATED FOR CLOUD)
-# ─────────────────────────────────────────
-def get_data(query):
+from contextlib import closing
+from pathlib import Path
+from streamlit.errors import StreamlitSecretNotFoundError
+
+
+def get_data():
     try:
-        # This pulls credentials from the Streamlit Cloud "Secrets" panel
-        conn = psycopg2.connect(
-            host=st.secrets["DB_HOST"],
-            database=st.secrets["DB_NAME"],
-            user=st.secrets["DB_USER"],
-            password=st.secrets["DB_PASS"],
-            port=st.secrets["DB_PORT"]
-        )
-        df = pd.read_sql_query(query, conn)
-        conn.close()
-        return df
-    except Exception as e:
-        st.error(f"Cloud Database Error: {e}")
-        return pd.DataFrame()
+        config = {k: st.secrets[k] for k in st.secrets if k.startswith("DB_")}
+    except StreamlitSecretNotFoundError:
+        config = {}
+    if not config:
+        st.info("Demo mode · 60 fictional loan records. All figures are illustrative.")
+        return pd.read_csv(Path(__file__).with_name("demo_loans.csv"))
+    try:
+        with closing(psycopg2.connect(
+            host=config["DB_HOST"], dbname=config["DB_NAME"], user=config["DB_USER"],
+            password=config["DB_PASS"], port=config["DB_PORT"], connect_timeout=8
+        )) as conn, conn.cursor() as cursor:
+            cursor.execute("SELECT region, behavior_score, loan_amount, monthly_income, dti_ratio FROM cleaned_loans")
+            return pd.DataFrame(cursor.fetchall(), columns=[c.name for c in cursor.description])
+    except (KeyError, psycopg2.Error):
+        st.error("Check the five DB settings, connection and cleaned_loans columns.")
+        st.stop()
 
 
-# ─────────────────────────────────────────
-# 2. PAGE CONFIG
-# ─────────────────────────────────────────
 st.set_page_config(
     page_title="Vision Bank | Executive Suite",
     page_icon="V",
@@ -395,14 +393,7 @@ summary:hover { color: #38BDF8 !important; }
 
 
 # ─────────────────────────────────────────
-# 4. LOAD DATA
-# ─────────────────────────────────────────
-# ─────────────────────────────────────────
-# 2. DATA LOADING
-# ─────────────────────────────────────────
-# This stays the same, but now it uses the Cloud function above
-df_raw = get_data("SELECT * FROM cleaned_loans")
-
+df_raw = get_data()
 if df_raw.empty:
     st.error("No data found. Check Secrets configuration.")
     st.stop()
@@ -565,13 +556,17 @@ with st.sidebar:
         borrowers=('loan_amount', 'count'),
     ).reset_index()
 
+    if df.empty:
+        st.warning("No loans match these filters. Widen your selection.")
+        st.stop()
+
     # ── DYNAMIC SIDEBAR KPIs per hub ──
     st.markdown('<div class="sb-section-label">Hub KPIs</div>', unsafe_allow_html=True)
 
     if menu == "EXECUTIVE TRENDS":
         sb_kpi("Total Disbursed",   f"GHS {total_loans:,.0f}",   "Portfolio exposure")
-        sb_kpi("Total Borrowers",   f"{total_borrowers:,}",      f"{len(regions_all)} regions active")
-        sb_kpi("Avg Loan Size",     f"GHS {avg_loan:,.0f}",      "Per customer")
+        sb_kpi("Loan records",   f"{total_borrowers:,}",      f"{len(reg)} regions active")
+        sb_kpi("Avg Loan Size",     f"GHS {avg_loan:,.0f}",      "Per loan")
         sb_kpi("Avg DTI Ratio",     f"{avg_dti:.3f}",             "Lower is safer", positive=avg_dti < 0.4)
         sb_kpi("High Risk %",       f"{high_risk_pct:.1f}%",      "Of total portfolio", positive=high_risk_pct < 25)
 
@@ -595,9 +590,9 @@ with st.sidebar:
         med_dti_count   = ((df['dti_ratio'] > 0.35) & (df['dti_ratio'] <= 0.5)).sum()
         low_dti_count   = (df['dti_ratio'] <= 0.35).sum()
         sb_kpi("Total Records",     f"{total_borrowers:,}",        "In filtered dataset")
-        sb_kpi("Critical DTI (>0.5)", f"{high_dti_count:,}",       f"{high_dti_count/max(total_borrowers,1)*100:.1f}% flagged", positive=False)
+        sb_kpi("Higher DTI (>0.5)", f"{high_dti_count:,}",       f"{high_dti_count/max(total_borrowers,1)*100:.1f}% flagged", positive=False)
         sb_kpi("Moderate DTI",       f"{med_dti_count:,}",           "0.35 - 0.50 range", positive=False)
-        sb_kpi("Healthy DTI",        f"{low_dti_count:,}",           "Below 0.35 threshold", positive=True)
+        sb_kpi("Lower DTI",        f"{low_dti_count:,}",           "0.35 or lower", positive=True)
         sb_kpi("Median Income",     f"GHS {median_income:,.0f}",   "Filtered dataset")
 
     elif menu == "STRATEGIC INTEL HUB":
@@ -654,7 +649,7 @@ if menu == "EXECUTIVE TRENDS":
     # ── KPI Row ──
     k1, k2, k3, k4 = st.columns(4)
     with k1: kpi_card("Total Disbursed", f"GHS {total_loans:,.0f}", accent="blue")
-    with k2: kpi_card("Total Borrowers", f"{total_borrowers:,}", accent="purple")
+    with k2: kpi_card("Loan records", f"{total_borrowers:,}", accent="purple")
     with k3: kpi_card("Avg Loan Size", f"GHS {avg_loan:,.0f}", accent="amber")
     with k4:
         pos = avg_dti < 0.4
@@ -680,7 +675,7 @@ if menu == "EXECUTIVE TRENDS":
         else:
             fig = px.violin(df, y="loan_amount", color=cb,
                             title="Loan Amount Violin", box=True)
-        st.plotly_chart(styled_fig(fig), use_container_width=True)
+        st.plotly_chart(styled_fig(fig), width="stretch")
         st.markdown('</div>', unsafe_allow_html=True)
 
     with ch2:
@@ -694,7 +689,7 @@ if menu == "EXECUTIVE TRENDS":
             color_discrete_sequence=["#38BDF8", "#34D399", "#FBBF24", "#F87171", "#A78BFA"],
         )
         fig2.update_traces(textfont_color="#94A3B8", pull=[0.03]*len(risk_counts))
-        st.plotly_chart(styled_fig(fig2), use_container_width=True)
+        st.plotly_chart(styled_fig(fig2), width="stretch")
         st.markdown('</div>', unsafe_allow_html=True)
 
     # ── Charts Row 2 ──
@@ -710,7 +705,7 @@ if menu == "EXECUTIVE TRENDS":
             title="Income vs Loan Amount",
             opacity=0.65,
         )
-        st.plotly_chart(styled_fig(fig3), use_container_width=True)
+        st.plotly_chart(styled_fig(fig3), width="stretch")
         st.markdown('</div>', unsafe_allow_html=True)
 
     with ch4:
@@ -723,7 +718,7 @@ if menu == "EXECUTIVE TRENDS":
             color_continuous_scale=["#34D399", "#FBBF24", "#F87171"],
         )
         fig4.update_coloraxes(showscale=False)
-        st.plotly_chart(styled_fig(fig4), use_container_width=True)
+        st.plotly_chart(styled_fig(fig4), width="stretch")
         st.markdown('</div>', unsafe_allow_html=True)
 
 
@@ -744,7 +739,7 @@ elif menu == "REGIONAL RISK HUB":
             format_func=lambda x: {
                 "loan_amount": "Total Loan Volume",
                 "dti_ratio":   "Avg DTI Ratio",
-                "borrowers":   "Borrower Count",
+                "borrowers":   "Loan count",
             }[x],
             key="reg_metric",
         )
@@ -808,7 +803,7 @@ elif menu == "REGIONAL RISK HUB":
                 title="Regional Risk vs Volume Bubble",
             )
             fig.update_traces(textposition='top center')
-        st.plotly_chart(styled_fig(fig), use_container_width=True)
+        st.plotly_chart(styled_fig(fig), width="stretch")
         st.markdown('</div>', unsafe_allow_html=True)
 
     with ch2:
@@ -820,7 +815,7 @@ elif menu == "REGIONAL RISK HUB":
             color_continuous_scale=["#38BDF8", "#FBBF24", "#F87171"],
         )
         fig2.update_traces(textfont_size=14)
-        st.plotly_chart(styled_fig(fig2), use_container_width=True)
+        st.plotly_chart(styled_fig(fig2), width="stretch")
         st.markdown('</div>', unsafe_allow_html=True)
 
     # ── Breakdown table ──
@@ -829,8 +824,8 @@ elif menu == "REGIONAL RISK HUB":
     display_reg = reg_sorted.copy()
     display_reg['loan_amount'] = display_reg['loan_amount'].apply(lambda x: f"GHS {x:,.0f}")
     display_reg['dti_ratio']   = display_reg['dti_ratio'].apply(lambda x: f"{x:.4f}")
-    display_reg.columns         = ['Region', 'Total Loans', 'Avg DTI', 'Borrowers']
-    st.dataframe(display_reg, use_container_width=True, hide_index=True)
+    display_reg.columns         = ['Region', 'Total Loans', 'Avg DTI', 'Loan count']
+    st.dataframe(display_reg, width="stretch", hide_index=True)
     st.markdown('</div>', unsafe_allow_html=True)
 
 
@@ -859,7 +854,7 @@ elif menu == "MASTER AUDIT CHAMBER":
     with ac3:
         dti_threshold = st.selectbox(
             "DTI Risk Tier",
-            ["All", "Critical (>0.5)", "Moderate (0.35-0.5)", "Healthy (<0.35)"],
+            ["All", "Higher (>0.5)", "Middle (>0.35 to 0.5)", "Lower (≤0.35)"],
             key="audit_dti_tier",
         )
     with ac4:
@@ -877,11 +872,11 @@ elif menu == "MASTER AUDIT CHAMBER":
         df_audit = df_audit[df_audit['region'] == audit_region]
     if audit_score != "All":
         df_audit = df_audit[df_audit['behavior_score'] == audit_score]
-    if dti_threshold == "Critical (>0.5)":
+    if dti_threshold == "Higher (>0.5)":
         df_audit = df_audit[df_audit['dti_ratio'] > 0.5]
-    elif dti_threshold == "Moderate (0.35-0.5)":
+    elif dti_threshold == "Middle (>0.35 to 0.5)":
         df_audit = df_audit[(df_audit['dti_ratio'] > 0.35) & (df_audit['dti_ratio'] <= 0.5)]
-    elif dti_threshold == "Healthy (<0.35)":
+    elif dti_threshold == "Lower (≤0.35)":
         df_audit = df_audit[df_audit['dti_ratio'] <= 0.35]
 
     df_audit = df_audit.sort_values(audit_sort_col, ascending=False)
@@ -892,9 +887,9 @@ elif menu == "MASTER AUDIT CHAMBER":
     n_safe = (df_audit['dti_ratio'] <= 0.35).sum()
     k1, k2, k3, k4 = st.columns(4)
     with k1: kpi_card("Records in View", f"{len(df_audit):,}", accent="blue")
-    with k2: kpi_card("Critical DTI", f"{n_crit:,}", delta=f"{n_crit/max(len(df_audit),1)*100:.1f}% of view", positive=False, accent="red")
+    with k2: kpi_card("Higher DTI", f"{n_crit:,}", delta=f"{n_crit/max(len(df_audit),1)*100:.1f}% of view", positive=False, accent="red")
     with k3: kpi_card("Moderate DTI", f"{n_mod:,}", delta=f"{n_mod/max(len(df_audit),1)*100:.1f}% of view", positive=False, accent="amber")
-    with k4: kpi_card("Healthy DTI", f"{n_safe:,}", delta=f"{n_safe/max(len(df_audit),1)*100:.1f}% of view", positive=True, accent="green")
+    with k4: kpi_card("Lower DTI", f"{n_safe:,}", delta=f"{n_safe/max(len(df_audit),1)*100:.1f}% of view", positive=True, accent="green")
 
     st.markdown("<br>", unsafe_allow_html=True)
 
@@ -915,7 +910,7 @@ elif menu == "MASTER AUDIT CHAMBER":
     st.dataframe(
         display_df.style.map(color_dti, subset=['dti_ratio']),
         height=640,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -926,24 +921,10 @@ elif menu == "STRATEGIC INTEL HUB":
 
     page_header("S", "Strategic Intel Hub", "Executive summary and automated risk insights")
 
-    st.markdown('<div class="chat-bubble">', unsafe_allow_html=True)
-    st.write("### 🤖 Strategist AI Insights")
-    
-    if high_risk_pct > 30:
-        st.markdown(f"⚠️ **PORTFOLIO ALERT**: High Risk concentration is currently at **{high_risk_pct:.1f}%**. This exceeds the internal safety threshold.")
-    else:
-        st.info(f"✅ **PORTFOLIO HEALTH**: High Risk exposure is stable at {high_risk_pct:.1f}%.")
-
-    if not reg.empty:
-        risk_r_name = reg.loc[reg['dti_ratio'].idxmax(), 'region']
-        st.markdown(f"📍 **REGIONAL SNAPSHOT**: The **{risk_r_name}** region shows the highest average DTI ratio. Recommend reviewing Tier 2 lending criteria in this zone.")
-    
-    st.markdown('<div class="strategist-move">STRATEGIC RECOMMENDATION: Diversify Tier 1 outreach in high-volume regions to offset DTI volatility.</div>', unsafe_allow_html=True)
-    st.markdown('</div>', unsafe_allow_html=True)
-
-    with st.expander("🔍 Which regions are driving the most volume?"):
-        if not reg.empty:
-            st.write(f"The top three regions by loan volume are: {', '.join(reg.nlargest(3, 'loan_amount')['region'].tolist())}.")
-
-    with st.expander("⚖️ How does DTI relate to Loan Amount?"):
-        st.write("Our analysis shows that larger loans often correlate with more stable DTI ratios, suggesting better income-to-debt balances in high-value segments.")
+    st.subheader("Portfolio composition")
+    st.write(f"{high_risk_pct:.1f}% of selected records carry the High Risk label. This is a share of records, not a default rate.")
+    st.write("Compare the number of loans alongside regional averages before investigating differences.")
+    st.dataframe(reg.sort_values("loan_amount", ascending=False), hide_index=True)
+    correlation = df["loan_amount"].corr(df["dti_ratio"]) if len(df) > 1 else np.nan
+    if pd.notna(correlation):
+        st.write(f"Loan amount and debt-to-income ratio have a Pearson correlation of {correlation:.2f} in this selection.")
