@@ -438,7 +438,7 @@ def kpi_card(label, value, delta="", positive=True, accent="blue"):
     }
     cls = accent_map.get(accent, "kpi-row-card")
     delta_col  = "#34D399" if positive else "#F87171"
-    delta_icon = "+" if positive else ""
+    delta_icon = ""
     delta_html = (
         f'<div style="font-family:IBM Plex Mono,monospace;font-size:10px;'
         f'color:{delta_col};margin-top:6px;">{delta_icon}{delta}</div>'
@@ -457,7 +457,7 @@ def kpi_card(label, value, delta="", positive=True, accent="blue"):
 # ─────────────────────────────────────────
 def sb_kpi(label, value, delta="", positive=True):
     delta_class = "sb-kpi-delta-pos" if positive else "sb-kpi-delta-neg"
-    delta_icon  = "+" if positive else ""
+    delta_icon  = ""
     delta_html  = f'<div class="{delta_class}">{delta_icon}{delta}</div>' if delta else ""
     st.markdown(f"""
     <div class="sb-kpi">
@@ -493,15 +493,15 @@ with st.sidebar:
     st.markdown("""
     <div class="sb-brand">
         <div class="sb-brand-name">VISION BANK</div>
-        <div class="sb-brand-tag">Executive Intelligence Suite v3.0</div>
+        <div class="sb-brand-tag">LOAN PORTFOLIO REVIEW</div>
     </div>""", unsafe_allow_html=True)
 
     # Navigation
     st.markdown('<div class="sb-section-label">Navigation</div>', unsafe_allow_html=True)
     menu = st.radio(
-        "SELECT SUITE",
-        ["EXECUTIVE TRENDS", "REGIONAL RISK HUB",
-         "MASTER AUDIT CHAMBER", "STRATEGIC INTEL HUB"],
+        "Workspace",
+        ["OVERVIEW", "REGIONS",
+         "LOAN REGISTER", "PORTFOLIO REVIEW"],
         label_visibility="collapsed",
     )
 
@@ -523,7 +523,7 @@ with st.sidebar:
 
     loan_min  = float(df_raw['loan_amount'].min())
     loan_max  = float(df_raw['loan_amount'].max())
-    sb_loan_range = st.slider(
+    sb_loan_range = (loan_min, loan_max) if loan_min == loan_max else st.slider(
         "Loan Amount (GHS)",
         min_value=loan_min,
         max_value=loan_max,
@@ -538,8 +538,7 @@ with st.sidebar:
     df = df_raw.copy()
     if sb_region != "All Regions":
         df = df[df['region'] == sb_region]
-    if sb_score:
-        df = df[df['behavior_score'].isin(sb_score)]
+    df = df[df['behavior_score'].isin(sb_score)]
     df = df[(df['loan_amount'] >= sb_loan_range[0]) & (df['loan_amount'] <= sb_loan_range[1])]
 
     # ── Derived metrics on filtered df ──
@@ -561,16 +560,16 @@ with st.sidebar:
         st.stop()
 
     # ── DYNAMIC SIDEBAR KPIs per hub ──
-    st.markdown('<div class="sb-section-label">Hub KPIs</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sb-section-label">Selection summary</div>', unsafe_allow_html=True)
 
-    if menu == "EXECUTIVE TRENDS":
-        sb_kpi("Total Disbursed",   f"GHS {total_loans:,.0f}",   "Portfolio exposure")
+    if menu == "OVERVIEW":
+        sb_kpi("Loan amount",   f"GHS {total_loans:,.0f}",   "Portfolio exposure")
         sb_kpi("Loan records",   f"{total_borrowers:,}",      f"{len(reg)} regions active")
         sb_kpi("Avg Loan Size",     f"GHS {avg_loan:,.0f}",      "Per loan")
-        sb_kpi("Avg DTI Ratio",     f"{avg_dti:.3f}",             "Lower is safer", positive=avg_dti < 0.4)
-        sb_kpi("High Risk %",       f"{high_risk_pct:.1f}%",      "Of total portfolio", positive=high_risk_pct < 25)
+        sb_kpi("Mean DTI",     f"{avg_dti:.1%}",             "Mean across loans", positive=avg_dti < 0.4)
+        sb_kpi("High Risk %",       f"{high_risk_pct:.1f}%",      "Share of records", positive=high_risk_pct < 25)
 
-    elif menu == "REGIONAL RISK HUB":
+    elif menu == "REGIONS":
         if not reg.empty:
             top_region  = reg.loc[reg['loan_amount'].idxmax(), 'region']
             risk_region = reg.loc[reg['dti_ratio'].idxmax(),   'region']
@@ -579,13 +578,13 @@ with st.sidebar:
             top_vol     = reg['loan_amount'].max()
             sb_kpi("Regions Active",  str(len(reg)),               "Under current filter")
             sb_kpi("Top Volume Region", top_region,                f"GHS {top_vol:,.0f}")
-            sb_kpi("Riskiest Region", risk_region,                 "Highest avg DTI", positive=False)
-            sb_kpi("Safest Region",   safe_region,                 "Lowest avg DTI",  positive=True)
+            sb_kpi("Highest mean DTI", risk_region,                 "Highest avg DTI", positive=False)
+            sb_kpi("Lowest mean DTI",   safe_region,                 "Lowest avg DTI",  positive=True)
             sb_kpi("Avg Regional DTI", f"{avg_reg_dti:.3f}",       "Cross-region mean")
         else:
             st.info("No regional data for filter.")
 
-    elif menu == "MASTER AUDIT CHAMBER":
+    elif menu == "LOAN REGISTER":
         high_dti_count  = (df['dti_ratio'] > 0.5).sum()
         med_dti_count   = ((df['dti_ratio'] > 0.35) & (df['dti_ratio'] <= 0.5)).sum()
         low_dti_count   = (df['dti_ratio'] <= 0.35).sum()
@@ -595,16 +594,16 @@ with st.sidebar:
         sb_kpi("Lower DTI",        f"{low_dti_count:,}",           "0.35 or lower", positive=True)
         sb_kpi("Median Income",     f"GHS {median_income:,.0f}",   "Filtered dataset")
 
-    elif menu == "STRATEGIC INTEL HUB":
+    elif menu == "PORTFOLIO REVIEW":
         most_common  = df['behavior_score'].value_counts().idxmax() if len(df) > 0 else "N/A"
         least_common = df['behavior_score'].value_counts().idxmin() if len(df) > 0 else "N/A"
         risk_r = reg.loc[reg['dti_ratio'].idxmax(), 'region'] if not reg.empty else "N/A"
         best_r = reg.loc[reg['loan_amount'].idxmax(), 'region'] if not reg.empty else "N/A"
         sb_kpi("Dominant Segment",  most_common,                   "Largest behavior group")
-        sb_kpi("Best Segment",      least_common,                   "Most disciplined payers", positive=True)
-        sb_kpi("Focus Region",      risk_r,                        "Highest risk zone", positive=False)
-        sb_kpi("Revenue Leader",    best_r,                        "Top loan volume region", positive=True)
-        sb_kpi("Insights Ready",    "14",                          "Strategic Q&A panels")
+        sb_kpi("Smallest segment",      least_common,                   "Fewest records", positive=True)
+        sb_kpi("Focus Region",      risk_r,                        "Highest mean DTI", positive=False)
+        sb_kpi("Largest loan total",    best_r,                        "Top loan volume region", positive=True)
+
 
     # Footer
     st.markdown('<hr class="sb-hr">', unsafe_allow_html=True)
@@ -616,11 +615,11 @@ with st.sidebar:
 
 
 # ════════════════════════════════════════════
-# HUB 1 — EXECUTIVE TRENDS
+# HUB 1 — OVERVIEW
 # ════════════════════════════════════════════
-if menu == "EXECUTIVE TRENDS":
+if menu == "OVERVIEW":
 
-    page_header("E", "Executive Trends", "High-level portfolio overview — filtered & live")
+    page_header("E", "Portfolio overview", "Loan amounts, debt burden and recorded behavior labels")
 
     # ── In-hub dropdown filters ──
     st.markdown('<div class="filter-bar"><div class="filter-bar-title">Chart Controls</div>', unsafe_allow_html=True)
@@ -648,15 +647,16 @@ if menu == "EXECUTIVE TRENDS":
 
     # ── KPI Row ──
     k1, k2, k3, k4 = st.columns(4)
-    with k1: kpi_card("Total Disbursed", f"GHS {total_loans:,.0f}", accent="blue")
+    with k1: kpi_card("Loan amount", f"GHS {total_loans:,.0f}", accent="blue")
     with k2: kpi_card("Loan records", f"{total_borrowers:,}", accent="purple")
     with k3: kpi_card("Avg Loan Size", f"GHS {avg_loan:,.0f}", accent="amber")
     with k4:
-        pos = avg_dti < 0.4
-        kpi_card("Avg DTI Ratio", f"{avg_dti:.3f}",
-                 delta="Safe" if pos else "Elevated",
-                 positive=pos,
-                 accent="green" if pos else "red")
+        kpi_card("Mean DTI", f"{avg_dti:.1%}", accent="green")
+    cutoff = st.slider("Illustrative DTI threshold (%)", 20, 70, 50)
+    above = df.loc[df.dti_ratio > cutoff / 100]
+    overlap = int(above.behavior_score.eq("High Risk").sum())
+    st.info(f"{len(above)} loans exceed {cutoff}% DTI, representing GHS {above.loan_amount.sum():,.0f}. "
+            f"{overlap} also carry the High Risk label. The data provides no repayment outcomes.")
 
     st.markdown("<br>", unsafe_allow_html=True)
 
@@ -698,7 +698,7 @@ if menu == "EXECUTIVE TRENDS":
         st.markdown('<div class="chart-card">', unsafe_allow_html=True)
         sz = None if scatter_size == "None" else scatter_size
         fig3 = px.scatter(
-            df.sample(min(2000, len(df))),
+            df.sample(min(2000, len(df)), random_state=42),
             x="monthly_income", y="loan_amount",
             color=color_by if color_by else "behavior_score",
             size=sz,
@@ -723,11 +723,11 @@ if menu == "EXECUTIVE TRENDS":
 
 
 # ════════════════════════════════════════════
-# HUB 2 — REGIONAL RISK HUB
+# HUB 2 — REGIONS
 # ════════════════════════════════════════════
-elif menu == "REGIONAL RISK HUB":
+elif menu == "REGIONS":
 
-    page_header("R", "Regional Risk Hub", "Geographic exposure and risk concentration analysis")
+    page_header("R", "Regional comparison", "Geographic exposure and risk concentration analysis")
 
     # ── In-hub dropdowns ──
     st.markdown('<div class="filter-bar"><div class="filter-bar-title">Regional Controls</div>', unsafe_allow_html=True)
@@ -738,7 +738,7 @@ elif menu == "REGIONAL RISK HUB":
             ["loan_amount", "dti_ratio", "borrowers"],
             format_func=lambda x: {
                 "loan_amount": "Total Loan Volume",
-                "dti_ratio":   "Avg DTI Ratio",
+                "dti_ratio":   "Mean DTI",
                 "borrowers":   "Loan count",
             }[x],
             key="reg_metric",
@@ -772,8 +772,8 @@ elif menu == "REGIONAL RISK HUB":
     k1, k2, k3, k4 = st.columns(4)
     with k1: kpi_card("Regions Active", str(len(reg)), accent="blue")
     with k2: kpi_card("Top Volume", top_r, delta=f"GHS {top_vol:,.0f}", positive=True, accent="green")
-    with k3: kpi_card("Riskiest Region", risk_r, delta="Highest DTI", positive=False, accent="red")
-    with k4: kpi_card("Safest Region", safe_r, delta="Lowest DTI", positive=True, accent="purple")
+    with k3: kpi_card("Highest mean DTI", risk_r, delta="Highest DTI", positive=False, accent="red")
+    with k4: kpi_card("Lowest mean DTI", safe_r, delta="Lowest DTI", positive=True, accent="purple")
 
     st.markdown("<br>", unsafe_allow_html=True)
 
@@ -830,11 +830,11 @@ elif menu == "REGIONAL RISK HUB":
 
 
 # ════════════════════════════════════════════
-# HUB 3 — MASTER AUDIT CHAMBER
+# HUB 3 — LOAN REGISTER
 # ════════════════════════════════════════════
-elif menu == "MASTER AUDIT CHAMBER":
+elif menu == "LOAN REGISTER":
 
-    page_header("A", "Master Audit Chamber", "Full portfolio records with risk-tier highlighting")
+    page_header("A", "Loan register", "Full portfolio records with risk-tier highlighting")
 
     # ── In-hub dropdowns ──
     st.markdown('<div class="filter-bar"><div class="filter-bar-title">Audit Controls</div>', unsafe_allow_html=True)
@@ -915,11 +915,11 @@ elif menu == "MASTER AUDIT CHAMBER":
     )
 
 # ════════════════════════════════════════════
-# HUB 4 — STRATEGIC INTEL HUB
+# HUB 4 — PORTFOLIO REVIEW
 # ════════════════════════════════════════════
-elif menu == "STRATEGIC INTEL HUB":
+elif menu == "PORTFOLIO REVIEW":
 
-    page_header("S", "Strategic Intel Hub", "Executive summary and automated risk insights")
+    page_header("S", "Portfolio review", "Regional differences and review questions")
 
     st.subheader("Portfolio composition")
     st.write(f"{high_risk_pct:.1f}% of selected records carry the High Risk label. This is a share of records, not a default rate.")
