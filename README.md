@@ -8,6 +8,8 @@ The app starts with [60 fictional records](demo_loans.csv) when no database sett
 
 [![Vision Bank portfolio overview with regional concentration and debt burden](overview.png)](https://raskolnikov10884498.github.io/vision-bank-dashboard/)
 
+[Automated checks](https://github.com/RASKOLNIKOV10884498/vision-bank-dashboard/actions/workflows/quality.yml) · [Reproduce the browser checks](.github/browser/README.md)
+
 ## What to investigate
 
 The 60 fictional loans total **GHS 1,226,500**. South has the largest share at **24.3%**. Select its bar to see the region’s 12 records and compare their average debt-to-income ratio with the overall 36.8%.
